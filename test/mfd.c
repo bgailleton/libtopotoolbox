@@ -118,7 +118,10 @@ int test_sum_edge_weights(Flow fd) {
   return res;
 }
 
-Flow mfd_flow(Grid dem, uint8_t *mask, int order) {
+// If node is not NULL, the edge list is built in that order instead
+// of being topologically sorted
+Flow mfd_flow(Grid dem, uint8_t *mask, ptrdiff_t *node, ptrdiff_t node_count,
+              int order) {
   Flow fd = {0};
 
   Grid direction = GridCreate(GridU8, NULL, dem.cellsize, dem.dims);
@@ -141,9 +144,15 @@ Flow mfd_flow(Grid dem, uint8_t *mask, int order) {
   Grid stack = GridCreate(GridIdx, NULL, dem.cellsize, dem.dims);
   Grid stackdir = GridCreate(GridU8, NULL, dem.cellsize, dem.dims);
   Grid visited = GridCreate(GridU8, NULL, dem.cellsize, dem.dims);
-  flow_routing_tsort(stream.data, source, target, sorted_weight, stack.data,
-                     stackdir.data, direction.data, weight, scan.data,
-                     visited.data, count, dem.dims, order);
+  if (node != NULL) {
+    count = flow_routing_edgelist(source, target, sorted_weight, node,
+                                  node_count, direction.data, weight, scan.data,
+                                  dem.dims, order);
+  } else {
+    flow_routing_tsort(stream.data, source, target, sorted_weight, stack.data,
+                       stackdir.data, direction.data, weight, scan.data,
+                       visited.data, count, dem.dims, order);
+  }
 
   fd.stream = stream.data;
   fd.source = source;
@@ -171,7 +180,7 @@ int main(void) {
       ptrdiff_t dims[2] = {3, 3};
       float data[9] = {2, 2, 2, 1, 1, 1, 0, 0, 0};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, NULL, 0);
+      Flow fd = mfd_flow(dem, NULL, NULL, 0, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -185,7 +194,7 @@ int main(void) {
       ptrdiff_t dims[2] = {3, 3};
       float data[9] = {2, 2, 2, 2, 1, 2, 2, 2, 2};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, NULL, 0);
+      Flow fd = mfd_flow(dem, NULL, NULL, 0, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -207,7 +216,7 @@ int main(void) {
         }
       }
 
-      Flow fd = mfd_flow(dem, NULL, 0);
+      Flow fd = mfd_flow(dem, NULL, NULL, 0, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -232,7 +241,7 @@ int main(void) {
       }
       ((float *)dem.data)[2 * dims[0] + 2] = NAN;
 
-      Flow fd = mfd_flow(dem, NULL, 0);
+      Flow fd = mfd_flow(dem, NULL, NULL, 0, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -249,7 +258,7 @@ int main(void) {
       ptrdiff_t dims[2] = {3, 3};
       float data[9] = {2, 2, 2, 2, 1, 2, 2, 0, 0};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, NULL, 0);
+      Flow fd = mfd_flow(dem, NULL, NULL, 0, 0);
 
       int center_edges = 0;
       for (ptrdiff_t e = 0; e < fd.count; e++) {
@@ -268,7 +277,7 @@ int main(void) {
       float data[9] = {2, 2, 2, 1, 1, 1, 0, 0, 0};
       uint8_t mask[9] = {1, 1, 1, 1, 0, 1, 1, 1, 1};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, mask, 0);
+      Flow fd = mfd_flow(dem, mask, NULL, 0, 0);
 
       for (ptrdiff_t e = 0; e < fd.count; e++) {
         if (fd.target[e] == 4) test_fail;
@@ -302,14 +311,66 @@ int main(void) {
       if (fabsf(ratio - sqrtf(2.0f)) > 1e-5) test_fail;
     }
 
+    test("Priority flood order") {
+      // The reversed stack of the priority flood is a topological
+      // order of the filled DEM, so it should give the same flow
+      // accumulation as the topological sort.
+      ptrdiff_t dims[2] = {19, 17};
+      ptrdiff_t n = dims[0] * dims[1];
+
+      Grid dem = GridRandom(0x746f706f7f6f6f6c, 1.0, dims);
+      Grid filled = GridCreate(GridF32, NULL, 1.0, dims);
+      ptrdiff_t *stack = calloc(n, sizeof *stack);
+      ptrdiff_t *node = calloc(n, sizeof *node);
+      ptrdiff_t *heap = calloc(n, sizeof *heap);
+      ptrdiff_t *back = calloc(n, sizeof *back);
+      uint8_t *bc = calloc(n, sizeof *bc);
+
+      for (ptrdiff_t j = 0; j < dims[1]; j++) {
+        for (ptrdiff_t i = 0; i < dims[0]; i++) {
+          bc[j * dims[0] + i] =
+              i == 0 || i == dims[0] - 1 || j == 0 || j == dims[1] - 1;
+        }
+      }
+
+      ptrdiff_t count = priority_flood_f32(filled.data, stack, heap, back,
+                                           dem.data, bc, 0.0f, dims);
+      for (ptrdiff_t k = 0; k < count; k++) {
+        node[k] = stack[count - 1 - k];
+      }
+
+      Flow sorted = mfd_flow(filled, NULL, NULL, 0, 0);
+      Flow listed = mfd_flow(filled, NULL, node, count, 0);
+
+      if (listed.count != sorted.count) test_fail;
+      if (!test_tsort(listed)) test_fail;
+
+      Grid sorted_acc = FlowAccumulation(sorted);
+      Grid listed_acc = FlowAccumulation(listed);
+      if (!GridAllClose(sorted_acc, listed_acc, 1e-5)) test_fail;
+
+      GridFree(&listed_acc);
+      GridFree(&sorted_acc);
+      FlowFree(&listed);
+      FlowFree(&sorted);
+
+      free(bc);
+      free(back);
+      free(heap);
+      free(node);
+      free(stack);
+      GridFree(&filled);
+      GridFree(&dem);
+    }
+
     test("Memory order random") {
       ptrdiff_t dims[2] = {19, 17};
 
       Grid fdem = GridRandom(0x746f706f7f6f6f6c, 1.0, dims);
       Grid cdem = GridTranspose(fdem);
 
-      Flow cfd = mfd_flow(cdem, NULL, 1);
-      Flow ffd = mfd_flow(fdem, NULL, 0);
+      Flow cfd = mfd_flow(cdem, NULL, NULL, 0, 1);
+      Flow ffd = mfd_flow(fdem, NULL, NULL, 0, 0);
 
       Grid cacc = FlowAccumulation(cfd);
       Grid facc = FlowAccumulation(ffd);

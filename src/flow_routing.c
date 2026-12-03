@@ -410,6 +410,36 @@ void flow_routing_tsort(ptrdiff_t *stream, ptrdiff_t *source, ptrdiff_t *target,
   }
 }
 
+TOPOTOOLBOX_API
+ptrdiff_t flow_routing_edgelist(ptrdiff_t *source, ptrdiff_t *target,
+                                float *sorted_weight, ptrdiff_t *node,
+                                ptrdiff_t node_count, uint8_t *direction,
+                                float *weight, ptrdiff_t *weightscan,
+                                ptrdiff_t dims[2], int order) {
+  ptrdiff_t e[2][8] = {{0, -1, -1, -1, 0, 1, 1, 1},
+                       {1, 1, 0, -1, -1, -1, 0, 1}};
+
+  ptrdiff_t edge_count = 0;
+  for (ptrdiff_t k = 0; k < node_count; k++) {
+    ptrdiff_t u = node[k];
+    ptrdiff_t iu = u % dims[0];
+    ptrdiff_t ju = u / dims[0];
+
+    ptrdiff_t offset = weightscan[u];
+    for (int n = 0; n < 8; n++) {
+      if (direction[u] & (1 << n)) {
+        ptrdiff_t in = iu + e[order & 1][n];
+        ptrdiff_t jn = ju + e[(order ^ 1) & 1][n];
+
+        source[edge_count] = u;
+        target[edge_count] = jn * dims[0] + in;
+        sorted_weight[edge_count++] = weight[offset++];
+      }
+    }
+  }
+  return edge_count;
+}
+
 static uint8_t get_direction(ptrdiff_t i, ptrdiff_t j, int order) {
   uint8_t e[2][9] = {{8, 16, 32, 4, 0, 64, 2, 1, 128},
                      {8, 4, 2, 16, 0, 1, 32, 64, 128}};
