@@ -116,3 +116,31 @@ ptrdiff_t edgeset_merge(float *w0, ptrdiff_t *s0, uint8_t *b1, float *w1,
   }
   return n;
 }
+
+// Remove the edges whose target pixel has a zero in mask. The bit
+// numbering depends on the memory order, so the order is needed to
+// find the target of each edge. Edges leaving the domain are removed
+// as well.
+TOPOTOOLBOX_API
+void edgeset_mask_targets(uint8_t *bitmap, uint8_t *mask, ptrdiff_t dims[2],
+                          int order) {
+  ptrdiff_t e[2][8] = {{0, -1, -1, -1, 0, 1, 1, 1},
+                       {1, 1, 0, -1, -1, -1, 0, 1}};
+
+  for (ptrdiff_t j = 0; j < dims[1]; j++) {
+    for (ptrdiff_t i = 0; i < dims[0]; i++) {
+      for (ptrdiff_t k = 0; k < 8; k++) {
+        if (!(bitmap[j * dims[0] + i] & (1 << k))) {
+          continue;
+        }
+        ptrdiff_t in = i + e[order & 1][k];
+        ptrdiff_t jn = j + e[(order ^ 1) & 1][k];
+
+        if (in < 0 || in >= dims[0] || jn < 0 || jn >= dims[1] ||
+            mask[jn * dims[0] + in] == 0) {
+          bitmap[j * dims[0] + i] &= ~(1 << k);
+        }
+      }
+    }
+  }
+}

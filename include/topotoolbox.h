@@ -1916,6 +1916,68 @@ void traverse_down_f64_add_mul(double *output, double *input, ptrdiff_t *source,
                                ptrdiff_t *target, ptrdiff_t edge_count);
 
 /**
+   @brief Upstream traversal with multiply-add
+
+   Accumulates the edge weights in the `input` edge attribute list
+   using a multiply-add update:
+
+   for (e = (u,v)) in reversed(edges):
+     output[u] = output[u] + output[v] * input[e];
+
+   With input giving the flow fraction of each edge, output
+   initialized to one at a set of pixels and zero elsewhere, this
+   will compute the fraction of the flow leaving each pixel that
+   reaches the set.
+
+   @param[out] output The accumulated output
+   @parblock
+   A pointer to a `float` array representing a node attribute list
+
+   This array should have a length equal to the number of nodes in the
+   stream network.  This value must not be less than the largest value
+   in either the `source` or `target` arrays.
+   @endparblock
+
+   @param[in] input The edge weights
+   @parblock
+   A pointer to a `float` array of size `edge_count`
+   @endparblock
+
+   @param[in] source The source node of each edge in the stream
+                     network
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `edge_count`
+
+   The source nodes must be in topological order. The labels must
+   correspond to the 0-based indices of the node-attribute list
+   `output`.
+   @endparblock
+
+   @param[in] target The target nodes of each edge in the stream
+                     network
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `edge_count`
+
+   The labels must correspond to the 0-based indices of the
+   node-attribute list `output`.
+   @endparblock
+
+   @param[in] edge_count The number of edges in the stream network
+ */
+TOPOTOOLBOX_API
+void traverse_up_f32_add_mul(float *output, float *input, ptrdiff_t *source,
+                             ptrdiff_t *target, ptrdiff_t edge_count);
+
+/**
+   @brief Upstream traversal with multiply-add
+
+   @copydetails traverse_up_f32_add_mul()
+ */
+TOPOTOOLBOX_API
+void traverse_up_f64_add_mul(double *output, double *input, ptrdiff_t *source,
+                             ptrdiff_t *target, ptrdiff_t edge_count);
+
+/**
    @brief Compute the in- and outdegrees of each node in a graph
 
    @param[out] indegree The indegree of each node in the stream network
@@ -1962,6 +2024,69 @@ TOPOTOOLBOX_API
 void edgelist_degree(uint8_t *indegree, uint8_t *outdegree, ptrdiff_t *source,
                      ptrdiff_t *target, ptrdiff_t node_count,
                      ptrdiff_t edge_count);
+
+/**
+   @brief Compute the maximum of an edge attribute over the outgoing
+   edges of each node
+
+   for (e = (u,v)) in edges:
+     if (output[u] < input[e]):
+       output[u] = input[e];
+       idx[u] = e;
+
+   With input giving the slope along each edge, this will compute the
+   steepest outgoing slope of each pixel, and idx the corresponding
+   edge.
+
+   @param[out] output The maximum value
+   @parblock
+   A pointer to a `float` array representing a node attribute list
+
+   This array should have a length equal to the number of nodes in the
+   stream network.  This value must not be less than the largest value
+   in the `source` array. It should be initialized by the caller, for
+   example with -INFINITY.
+   @endparblock
+
+   @param[out] idx The edge index of the maximum value
+   @parblock
+   A pointer to an `int64_t` array representing a node attribute list
+
+   This array should have a length equal to the number of nodes in the
+   stream network.  This value must not be less than the largest value
+   in the `source` array. Nodes without outgoing edges keep their
+   initial value.
+   @endparblock
+
+   @param[in] input The edge attribute
+   @parblock
+   A pointer to a `float` array of size `edge_count`
+   @endparblock
+
+   @param[in] source The source node of each edge in the stream
+                     network
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `edge_count`
+
+   The labels must correspond to the 0-based indices of the
+   node-attribute list `output`.
+   @endparblock
+
+   @param[in] edge_count The number of edges in the stream network
+ */
+TOPOTOOLBOX_API
+void edgelist_max_f32(float *output, int64_t *idx, float *input,
+                      ptrdiff_t *source, ptrdiff_t edge_count);
+
+/**
+   @brief Compute the maximum of an edge attribute over the outgoing
+   edges of each node
+
+   @copydetails edgelist_max_f32()
+ */
+TOPOTOOLBOX_API
+void edgelist_max_f64(double *output, int64_t *idx, double *input,
+                      ptrdiff_t *source, ptrdiff_t edge_count);
 
 /**
    @brief Compute stream order of Stream Object using Strahler method
@@ -3045,6 +3170,43 @@ ptrdiff_t edgeset_merge(float *w0, ptrdiff_t *s0, uint8_t *b1, float *w1,
                         uint8_t *b2, float *w2, ptrdiff_t dims[2]);
 
 /**
+   @brief Remove the edges of a bitmap edge set that point to masked
+   pixels
+
+   @details Every edge whose target pixel has a zero in `mask` is
+   removed from the bitmap. This can be used to prevent flow into
+   pixels such as missing data or the outside of a domain. The edge
+   weights should be computed after the edges have been removed.
+
+   @param[inout] bitmap The input bitmap
+   @parblock
+   The input bitmap is an array of uint8_t. Each of the 8 bits
+   corresponds to an outgoing edge from that pixel starting with the
+   least significant bit representing the edge to the right and moving
+   counterclockwise.
+   @endparblock
+
+   @param[in] mask The mask of pixels that can receive flow
+   @parblock
+   An array of uint8_t of the same size as the bitmap. Edges pointing
+   to pixels equal to 0 are removed.
+   @endparblock
+
+   @param[in]  dims The dimensions of the bitmap
+   @parblock
+   A pair of ptrdiff_t, fastest changing dimension first.
+   @endparblock
+
+   @param[in] order The memory order of the underlying arrays
+   @parblock
+   0 for column-major, 1 for row-major
+   @endparblock
+ */
+TOPOTOOLBOX_API
+void edgeset_mask_targets(uint8_t *bitmap, uint8_t *mask, ptrdiff_t dims[2],
+                          int order);
+
+/**
    @brief Topologically sort a set of edges
 
    @details flow_routing_tsort performs a topological sort of the
@@ -3537,6 +3699,81 @@ void flow_routing_mfd_weights_f64(float *weight, uint8_t *direction,
                                   double *dem, double cellsize,
                                   double min_slope, ptrdiff_t dims[2],
                                   int order);
+
+/**
+   @brief Compute and store multiple flow direction edge weights
+   following Freeman (1991)
+
+   @details The flow leaving a pixel is partitioned among its outgoing
+   edges in proportion to max(slope, min_slope)^exponent, where the
+   slope is the elevation drop divided by the distance between the
+   pixels.
+
+   Freeman, T. G. (1991). Calculating catchment area with divergent
+   flow based on a regular grid. Computers & Geosciences, 17(3),
+   413-422. https://doi.org/10.1016/0098-3004(91)90048-I
+
+   @param[out] weight The weight array
+   @parblock
+
+   An array of floats that will be filled with the edge weights. This
+   should be preallocated with a size equal to the number of edges in
+   the direction bitmap. This size can be computed using
+   edgeset_count. The weights of the edges leaving a pixel sum to
+   one.
+
+   @endparblock
+
+   @param[in] direction The input direction bitmap
+   @parblock
+
+   An array of uint8_t that should come from the direction argument of
+   flow_routing_mfd_directions_f32. This is a bitmap edge set encoded
+   as described elsewhere.
+
+   @endparblock
+
+   @param[in] dem The input DEM
+   @parblock
+   A float array with size dims[0] x dims[1].
+   @endparblock
+
+   @param[in] cellsize The spacing between grid cells
+
+   @param[in] min_slope The lower bound of the slope
+
+   @param[in] exponent The exponent applied to the slope
+   @parblock
+   Freeman (1991) suggests 1.1.
+   @endparblock
+
+   @param[in]  dims The dimensions of the DEM
+   @parblock
+   A pair of ptrdiff_t, fastest changing dimension first.
+   @endparblock
+
+   @param[in] order The memory order of the underlying arrays
+   @parblock
+   0 for column-major, 1 for row-major
+   @endparblock
+ */
+TOPOTOOLBOX_API
+void flow_routing_mfd_freeman_weights_f32(float *weight, uint8_t *direction,
+                                          float *dem, float cellsize,
+                                          float min_slope, float exponent,
+                                          ptrdiff_t dims[2], int order);
+
+/**
+   @brief Compute and store multiple flow direction edge weights
+   following Freeman (1991) for a `double` DEM
+
+   @copydetails flow_routing_mfd_freeman_weights_f32()
+ */
+TOPOTOOLBOX_API
+void flow_routing_mfd_freeman_weights_f64(float *weight, uint8_t *direction,
+                                          double *dem, double cellsize,
+                                          double min_slope, double exponent,
+                                          ptrdiff_t dims[2], int order);
 
 /**
    @brief Resolve flats using least cost auxiliary topography carving.

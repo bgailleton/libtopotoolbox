@@ -190,6 +190,28 @@ void traverse_down_f64_add_mul(double *output, double *input, ptrdiff_t *source,
 }
 
 TOPOTOOLBOX_API
+void traverse_up_f32_add_mul(float *output, float *input, ptrdiff_t *source,
+                             ptrdiff_t *target, ptrdiff_t edge_count) {
+  for (ptrdiff_t e = edge_count - 1; e >= 0; e--) {
+    ptrdiff_t u = source[e];
+    ptrdiff_t v = target[e];
+
+    output[u] = output[u] + output[v] * input[e];
+  }
+}
+
+TOPOTOOLBOX_API
+void traverse_up_f64_add_mul(double *output, double *input, ptrdiff_t *source,
+                             ptrdiff_t *target, ptrdiff_t edge_count) {
+  for (ptrdiff_t e = edge_count - 1; e >= 0; e--) {
+    ptrdiff_t u = source[e];
+    ptrdiff_t v = target[e];
+
+    output[u] = output[u] + output[v] * input[e];
+  }
+}
+
+TOPOTOOLBOX_API
 void traverse_down_f32_strahler(float *output, float *input, ptrdiff_t *source,
                                 ptrdiff_t *target, ptrdiff_t edge_count) {
   for (ptrdiff_t e = 0; e < edge_count; e++) {
@@ -220,6 +242,32 @@ void edgelist_degree(uint8_t *indegree, uint8_t *outdegree, ptrdiff_t *source,
 
     indegree[v]++;
     outdegree[u]++;
+  }
+}
+
+TOPOTOOLBOX_API
+void edgelist_max_f32(float *output, int64_t *idx, float *input,
+                      ptrdiff_t *source, ptrdiff_t edge_count) {
+  for (ptrdiff_t e = 0; e < edge_count; e++) {
+    ptrdiff_t u = source[e];
+
+    if (output[u] < input[e]) {
+      output[u] = input[e];
+      idx[u] = e;
+    }
+  }
+}
+
+TOPOTOOLBOX_API
+void edgelist_max_f64(double *output, int64_t *idx, double *input,
+                      ptrdiff_t *source, ptrdiff_t edge_count) {
+  for (ptrdiff_t e = 0; e < edge_count; e++) {
+    ptrdiff_t u = source[e];
+
+    if (output[u] < input[e]) {
+      output[u] = input[e];
+      idx[u] = e;
+    }
   }
 }
 
