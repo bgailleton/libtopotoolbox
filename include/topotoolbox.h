@@ -3421,6 +3421,124 @@ TOPOTOOLBOX_API
 void flow_routing_d8_weights(float *weight, ptrdiff_t count);
 
 /**
+   @brief Compute flow directions using a multiple flow direction method
+
+   @details The flow is routed to every strictly lower pixel of the 8
+   pixels surrounding the center pixel. NaN pixels have no outgoing
+   edges and do not receive flow.
+
+   @param[out] direction A bitmap edge set
+   @parblock
+
+   A uint8_t array of the same size as the DEM. Each of the 8 bits of
+   each pixel corresponds to an outgoing edge.
+
+   @endparblock
+
+   @param[in] dem The input DEM
+   @parblock
+   A float array with size dims[0] x dims[1].
+   @endparblock
+
+   @param[in]  dims The dimensions of the DEM
+   @parblock
+   A pair of ptrdiff_t, fastest changing dimension first.
+   @endparblock
+
+   @param[in] order The memory order of the underlying arrays
+   @parblock
+   0 for column-major, 1 for row-major
+   @endparblock
+ */
+TOPOTOOLBOX_API
+void flow_routing_mfd_directions_f32(uint8_t *direction, float *dem,
+                                     ptrdiff_t dims[2], int order);
+
+/**
+   @brief Compute flow directions in a `double` DEM using a multiple
+   flow direction method
+
+   @copydetails flow_routing_mfd_directions_f32()
+ */
+TOPOTOOLBOX_API
+void flow_routing_mfd_directions_f64(uint8_t *direction, double *dem,
+                                     ptrdiff_t dims[2], int order);
+
+/**
+   @brief Compute and store the multiple flow direction edge weights
+
+   @details The flow leaving a pixel is partitioned among its outgoing
+   edges in proportion to max(slope, min_slope) x distance, where the
+   slope is the elevation drop divided by the distance between the
+   pixels. Without the lower bound, the weights are proportional to
+   the elevation drop.
+
+   The weights are computed for the edges present in the direction
+   bitmap, which can be modified after
+   flow_routing_mfd_directions_f32() to remove edges, for example at
+   outlets. Every edge must point to a lower pixel.
+
+   @param[out] weight The weight array
+   @parblock
+
+   An array of floats that will be filled with the edge weights. This
+   should be preallocated with a size equal to the number of edges in
+   the direction bitmap. This size can be computed using
+   edgeset_count. The weights of the edges leaving a pixel sum to
+   one.
+
+   @endparblock
+
+   @param[in] direction The input direction bitmap
+   @parblock
+
+   An array of uint8_t that should come from the direction argument of
+   flow_routing_mfd_directions_f32. This is a bitmap edge set encoded
+   as described elsewhere.
+
+   @endparblock
+
+   @param[in] dem The input DEM
+   @parblock
+   A float array with size dims[0] x dims[1].
+   @endparblock
+
+   @param[in] cellsize The spacing between grid cells
+
+   @param[in] min_slope The lower bound of the slope
+   @parblock
+   Set to zero to partition the flow in proportion to the elevation
+   drop.
+   @endparblock
+
+   @param[in]  dims The dimensions of the DEM
+   @parblock
+   A pair of ptrdiff_t, fastest changing dimension first.
+   @endparblock
+
+   @param[in] order The memory order of the underlying arrays
+   @parblock
+   0 for column-major, 1 for row-major
+   @endparblock
+ */
+TOPOTOOLBOX_API
+void flow_routing_mfd_weights_f32(float *weight, uint8_t *direction, float *dem,
+                                  float cellsize, float min_slope,
+                                  ptrdiff_t dims[2], int order);
+
+/**
+   @brief Compute and store the multiple flow direction edge weights
+   for a `double` DEM
+
+   @copydetails flow_routing_mfd_weights_f32()
+ */
+TOPOTOOLBOX_API
+void flow_routing_mfd_weights_f64(float *weight, uint8_t *direction,
+                                  double *dem, double cellsize,
+                                  double min_slope, ptrdiff_t dims[2],
+                                  int order);
+
+/**
    @brief Resolve flats using least cost auxiliary topography carving.
 
    @details This flat resolution algorithm uses the auxiliary

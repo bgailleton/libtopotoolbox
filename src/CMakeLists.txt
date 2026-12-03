@@ -42,6 +42,7 @@ add_library(topotoolbox
   helpers/edgeset.c
   dinf.c
   d8.c
+  mfd.c
   lcat.c
 )
 
