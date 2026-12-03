@@ -53,10 +53,11 @@ int32_t test_fillsinks_filled(Grid filled) {
 }
 
 /*
-  Every pixel in the DEM filled by priority_flood should have a
-  strictly lower neighbor unless it is a boundary pixel.
+  Every pixel visited by priority_flood should have a strictly lower
+  neighbor in the filled DEM unless it is a boundary pixel.
  */
-int32_t test_priority_flood_noflats(Grid filled, Grid bc) {
+int32_t test_priority_flood_noflats(Grid filled, Grid bc, ptrdiff_t *stack,
+                                    ptrdiff_t count) {
   ptrdiff_t i_offset[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
   ptrdiff_t j_offset[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
 
@@ -65,36 +66,36 @@ int32_t test_priority_flood_noflats(Grid filled, Grid bc) {
 
   ptrdiff_t dims[2] = {filled.dims[0], filled.dims[1]};
 
-  for (ptrdiff_t j = 0; j < dims[1]; j++) {
-    for (ptrdiff_t i = 0; i < dims[0]; i++) {
-      if (bc_data[j * dims[0] + i] == 1) {
+  for (ptrdiff_t k = 0; k < count; k++) {
+    if (bc_data[stack[k]] == 1) {
+      continue;
+    }
+    ptrdiff_t j = stack[k] / dims[0];
+    ptrdiff_t i = stack[k] % dims[0];
+    float z = filled_data[stack[k]];
+
+    int32_t has_lower_neighbor = 0;
+    for (int32_t neighbor = 0; neighbor < 8; neighbor++) {
+      ptrdiff_t neighbor_i = i + i_offset[neighbor];
+      ptrdiff_t neighbor_j = j + j_offset[neighbor];
+
+      if (neighbor_i < 0 || neighbor_i >= dims[0] || neighbor_j < 0 ||
+          neighbor_j >= dims[1]) {
         continue;
       }
-      float z = filled_data[j * dims[0] + i];
 
-      int32_t has_lower_neighbor = 0;
-      for (int32_t neighbor = 0; neighbor < 8; neighbor++) {
-        ptrdiff_t neighbor_i = i + i_offset[neighbor];
-        ptrdiff_t neighbor_j = j + j_offset[neighbor];
-
-        if (neighbor_i < 0 || neighbor_i >= dims[0] || neighbor_j < 0 ||
-            neighbor_j >= dims[1]) {
-          continue;
-        }
-
-        if (filled_data[neighbor_j * dims[0] + neighbor_i] < z) {
-          has_lower_neighbor = 1;
-        }
+      if (filled_data[neighbor_j * dims[0] + neighbor_i] < z) {
+        has_lower_neighbor = 1;
       }
-      assert(has_lower_neighbor);
     }
+    assert(has_lower_neighbor);
   }
   return 0;
 }
 
 /*
-  Every pixel should be in the stack exactly once, after all of its
-  lower neighbors in the filled DEM.
+  Every visited pixel should be in the stack exactly once, after all
+  of its lower neighbors in the filled DEM.
  */
 int32_t test_priority_flood_stack(Grid filled, ptrdiff_t *stack,
                                   ptrdiff_t count) {
@@ -105,33 +106,64 @@ int32_t test_priority_flood_stack(Grid filled, ptrdiff_t *stack,
 
   ptrdiff_t dims[2] = {filled.dims[0], filled.dims[1]};
 
-  assert(count == dims[0] * dims[1]);
-
-  // Position of each pixel in the stack
+  // Position of each pixel in the stack, -1 if it is not visited
   std::vector<ptrdiff_t> position(dims[0] * dims[1], -1);
   for (ptrdiff_t k = 0; k < count; k++) {
     assert(position[stack[k]] == -1);
     position[stack[k]] = k;
   }
 
-  for (ptrdiff_t j = 0; j < dims[1]; j++) {
-    for (ptrdiff_t i = 0; i < dims[0]; i++) {
-      float z = filled_data[j * dims[0] + i];
+  for (ptrdiff_t k = 0; k < count; k++) {
+    ptrdiff_t j = stack[k] / dims[0];
+    ptrdiff_t i = stack[k] % dims[0];
+    float z = filled_data[stack[k]];
 
-      for (int32_t neighbor = 0; neighbor < 8; neighbor++) {
-        ptrdiff_t neighbor_i = i + i_offset[neighbor];
-        ptrdiff_t neighbor_j = j + j_offset[neighbor];
+    for (int32_t neighbor = 0; neighbor < 8; neighbor++) {
+      ptrdiff_t neighbor_i = i + i_offset[neighbor];
+      ptrdiff_t neighbor_j = j + j_offset[neighbor];
 
-        if (neighbor_i < 0 || neighbor_i >= dims[0] || neighbor_j < 0 ||
-            neighbor_j >= dims[1]) {
-          continue;
-        }
-
-        if (filled_data[neighbor_j * dims[0] + neighbor_i] < z) {
-          assert(position[neighbor_j * dims[0] + neighbor_i] <
-                 position[j * dims[0] + i]);
-        }
+      if (neighbor_i < 0 || neighbor_i >= dims[0] || neighbor_j < 0 ||
+          neighbor_j >= dims[1]) {
+        continue;
       }
+
+      ptrdiff_t neighbor_idx = neighbor_j * dims[0] + neighbor_i;
+      if (filled_data[neighbor_idx] < z) {
+        assert(position[neighbor_idx] >= 0 && position[neighbor_idx] < k);
+      }
+    }
+  }
+  return 0;
+}
+
+/*
+  Pixels that are not visited by priority_flood (NaNs and pixels that
+  cannot be reached from the boundary) should keep their value in the
+  input DEM.
+ */
+int32_t test_priority_flood_unvisited(Grid dem, Grid filled, ptrdiff_t *stack,
+                                      ptrdiff_t count,
+                                      ptrdiff_t expected_count) {
+  float *dem_data = (float *)dem.data;
+  float *filled_data = (float *)filled.data;
+
+  ptrdiff_t dims[2] = {dem.dims[0], dem.dims[1]};
+
+  assert(count == expected_count);
+
+  std::vector<uint8_t> visited(dims[0] * dims[1], 0);
+  for (ptrdiff_t k = 0; k < count; k++) {
+    visited[stack[k]] = 1;
+  }
+
+  for (ptrdiff_t idx = 0; idx < dims[0] * dims[1]; idx++) {
+    if (visited[idx]) {
+      continue;
+    }
+    if (std::isnan(dem_data[idx])) {
+      assert(std::isnan(filled_data[idx]));
+    } else {
+      assert(filled_data[idx] == dem_data[idx]);
     }
   }
   return 0;
@@ -770,16 +802,16 @@ struct FlowRoutingData {
                   (uint8_t *)bc.data, dims.data());
   }
 
-  void priority_flood() {
+  void priority_flood(Grid input) {
     ProfileFunction(prof);
-    pf_filled_dem = GridCreate(GridF32, NULL, dem.cellsize, dem.dims);
+    pf_filled_dem = GridCreate(GridF32, NULL, input.cellsize, input.dims);
     pf_stack.resize(dims[0] * dims[1]);
 
     std::vector<ptrdiff_t> heap(dims[0] * dims[1]);
     std::vector<ptrdiff_t> back(dims[0] * dims[1]);
     pf_count = tt::priority_flood_f32(
         (float *)pf_filled_dem.data, pf_stack.data(), heap.data(), back.data(),
-        (float *)dem.data, (uint8_t *)bc.data, 0.0f, dims.data());
+        (float *)input.data, (uint8_t *)bc.data, 0.0f, dims.data());
   }
 
   void route_flow(bool hybrid) {
@@ -892,10 +924,37 @@ struct FlowRoutingData {
     test_fillsinks_ge(dem, filled_dem);
     test_fillsinks_filled(filled_dem);
 
-    priority_flood();
+    priority_flood(dem);
     test_fillsinks_ge(dem, pf_filled_dem);
-    test_priority_flood_noflats(pf_filled_dem, bc);
+    test_priority_flood_noflats(pf_filled_dem, bc, pf_stack.data(), pf_count);
     test_priority_flood_stack(pf_filled_dem, pf_stack.data(), pf_count);
+    test_priority_flood_unvisited(dem, pf_filled_dem, pf_stack.data(), pf_count,
+                                  dims[0] * dims[1]);
+    GridFree(&pf_filled_dem);
+
+    // A ring of NaNs encloses an island that cannot be reached from
+    // the boundary
+    Grid nan_dem = GridCopy(dem);
+    ptrdiff_t i0 = dims[0] / 4;
+    ptrdiff_t i1 = 3 * dims[0] / 4;
+    ptrdiff_t j0 = dims[1] / 4;
+    ptrdiff_t j1 = 3 * dims[1] / 4;
+    for (ptrdiff_t j = j0; j <= j1; j++) {
+      for (ptrdiff_t i = i0; i <= i1; i++) {
+        if (i == i0 || i == i1 || j == j0 || j == j1) {
+          ((float *)nan_dem.data)[j * dims[0] + i] = NAN;
+        }
+      }
+    }
+
+    priority_flood(nan_dem);
+    test_fillsinks_ge(nan_dem, pf_filled_dem);
+    test_priority_flood_noflats(pf_filled_dem, bc, pf_stack.data(), pf_count);
+    test_priority_flood_stack(pf_filled_dem, pf_stack.data(), pf_count);
+    test_priority_flood_unvisited(
+        nan_dem, pf_filled_dem, pf_stack.data(), pf_count,
+        dims[0] * dims[1] - (i1 - i0 + 1) * (j1 - j0 + 1));
+    GridFree(&nan_dem);
 
     test_identifyflats_flats(flats, filled_dem);
     test_identifyflats_sills(flats, filled_dem);

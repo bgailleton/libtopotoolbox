@@ -427,6 +427,12 @@ void fillsinks_hybrid(float *output, ptrdiff_t *queue, float *dem, uint8_t *bc,
    @endparblock
 
    @param[in] epsilon The elevation increment added to raised pixels
+   @parblock
+   A nonnegative value. It is added to the next representable value
+   above the lower pixel, so it may be lost to rounding if it is
+   smaller than the floating point spacing at that elevation. The
+   raised pixel is still strictly higher than the lower pixel.
+   @endparblock
 
    @param[in] dims The dimensions of the arrays
    @parblock
