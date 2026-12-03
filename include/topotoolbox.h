@@ -352,6 +352,109 @@ void fillsinks_hybrid(float *output, ptrdiff_t *queue, float *dem, uint8_t *bc,
                       ptrdiff_t dims[2]);
 
 /**
+   @brief Fills sinks in a digital elevation model using the priority
+   flood with epsilon algorithm
+
+   @details
+   Pixels are visited in order of increasing elevation starting from
+   the boundary pixels. Each pixel that is not higher than the pixel
+   from which it is reached is raised to the next representable value
+   above that pixel plus `epsilon`. The filled DEM has no flats, even
+   if `epsilon` is zero.
+
+   The order in which the pixels are visited is a topological order
+   of the filled DEM: every pixel comes after all of its lower
+   neighbors. This order can be stored in `stack`.
+
+   NaN pixels are neither filled nor visited and water cannot flow
+   through them. To treat NaN pixels as sinks, set them to -INFINITY
+   and set `bc` to 1 for them.
+
+   # References
+
+   Barnes, R., Lehman, C., Mulla, D. (2014). Priority-flood: An
+   optimal depression-filling and watershed-labeling algorithm for
+   digital elevation models. Computers & Geosciences, 62, 117-127.
+   https://doi.org/10.1016/j.cageo.2013.04.024
+
+   @param[out] output The filled DEM
+   @parblock
+   A pointer to a `float` array of size `dims[0]` x `dims[1]`
+
+   Pixels that are not visited keep their value in the input DEM.
+   @endparblock
+
+   @param[out] stack The visited pixels in topological order
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `dims[0]` x `dims[1]` or
+   a null pointer.
+
+   The first n elements, where n is the return value of the function,
+   are the linear indices of the visited pixels. If a null pointer is
+   passed, the order is not stored.
+   @endparblock
+
+   @param heap Storage for the priority queue
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `dims[0]` x `dims[1]`
+
+   This array is used internally. It does not need to be initialized
+   and can be freed once priority_flood_f32() returns.
+   @endparblock
+
+   @param back Storage for the priority queue
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `dims[0]` x `dims[1]`
+
+   This array is used internally. It does not need to be initialized
+   and can be freed once priority_flood_f32() returns.
+   @endparblock
+
+   @param[in] dem The input DEM
+   @parblock
+   A pointer to a `float` array of size `dims[0]` x `dims[1]`
+   @endparblock
+
+   @param[in] bc Array used to set boundary conditions
+   @parblock
+   A pointer to a `uint8_t` array of size `dims[0]` x `dims[1]`
+
+   Pixels set equal to 1 are the outlets from which the DEM is
+   flooded and keep their value in the input DEM. Pixels equal to 0
+   are filled. For the standard operation, bc equals 1 on the
+   boundaries of the DEM and 0 on the interior. Pixels that cannot be
+   reached from any pixel with bc equal to 1 are not visited.
+   @endparblock
+
+   @param[in] epsilon The elevation increment added to raised pixels
+
+   @param[in] dims The dimensions of the arrays
+   @parblock
+   A pointer to a `ptrdiff_t` array of size 2
+
+   The fastest changing dimension should be provided first. For column-major
+   arrays, `dims = {nrows,ncols}`. For row-major arrays, `dims = {ncols,nrows}`.
+   @endparblock
+
+   @return The number of visited pixels
+ */
+TOPOTOOLBOX_API
+ptrdiff_t priority_flood_f32(float *output, ptrdiff_t *stack, ptrdiff_t *heap,
+                             ptrdiff_t *back, float *dem, uint8_t *bc,
+                             float epsilon, ptrdiff_t dims[2]);
+
+/**
+   @brief Fills sinks in a `double` digital elevation model using the
+   priority flood with epsilon algorithm
+
+   @copydetails priority_flood_f32()
+ */
+TOPOTOOLBOX_API
+ptrdiff_t priority_flood_f64(double *output, ptrdiff_t *stack, ptrdiff_t *heap,
+                             ptrdiff_t *back, double *dem, uint8_t *bc,
+                             double epsilon, ptrdiff_t dims[2]);
+
+/**
    @brief Labels flat, sill and presill pixels in the provided DEM
 
    @details

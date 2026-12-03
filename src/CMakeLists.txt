@@ -5,6 +5,7 @@ add_library(topotoolbox
   topotoolbox.c
   value_filters.c
   fillsinks.c
+  priority_flood.c
   identifyflats.c
   gwdt.c
   gradient8.c
@@ -28,6 +29,8 @@ add_library(topotoolbox
   swaths.c
   helpers/priority_queue.c
   helpers/priority_queue.h
+  helpers/priority_queue_f64.c
+  helpers/priority_queue_f64.h
   helpers/dijkstra.c
   helpers/dijkstra.h
   helpers/polyline.c
