@@ -118,11 +118,14 @@ int test_sum_edge_weights(Flow fd) {
   return res;
 }
 
-Flow mfd_flow(Grid dem, int order) {
+Flow mfd_flow(Grid dem, uint8_t *mask, int order) {
   Flow fd = {0};
 
   Grid direction = GridCreate(GridU8, NULL, dem.cellsize, dem.dims);
   flow_routing_mfd_directions_f32(direction.data, dem.data, dem.dims, order);
+  if (mask != NULL) {
+    edgeset_mask_targets(direction.data, mask, dem.dims, order);
+  }
 
   Grid scan = GridCreate(GridIdx, NULL, dem.cellsize, dem.dims);
   ptrdiff_t count = edgeset_scan(scan.data, direction.data, direction.dims);
@@ -168,7 +171,7 @@ int main(void) {
       ptrdiff_t dims[2] = {3, 3};
       float data[9] = {2, 2, 2, 1, 1, 1, 0, 0, 0};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, 0);
+      Flow fd = mfd_flow(dem, NULL, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -182,7 +185,7 @@ int main(void) {
       ptrdiff_t dims[2] = {3, 3};
       float data[9] = {2, 2, 2, 2, 1, 2, 2, 2, 2};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, 0);
+      Flow fd = mfd_flow(dem, NULL, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -204,7 +207,7 @@ int main(void) {
         }
       }
 
-      Flow fd = mfd_flow(dem, 0);
+      Flow fd = mfd_flow(dem, NULL, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -229,7 +232,7 @@ int main(void) {
       }
       ((float *)dem.data)[2 * dims[0] + 2] = NAN;
 
-      Flow fd = mfd_flow(dem, 0);
+      Flow fd = mfd_flow(dem, NULL, 0);
 
       if (!test_tsort(fd)) test_fail;
       if (!test_nanflow(fd, dem)) test_fail;
@@ -246,7 +249,7 @@ int main(void) {
       ptrdiff_t dims[2] = {3, 3};
       float data[9] = {2, 2, 2, 2, 1, 2, 2, 0, 0};
       Grid dem = GridCreate(GridF32, data, 1.0, dims);
-      Flow fd = mfd_flow(dem, 0);
+      Flow fd = mfd_flow(dem, NULL, 0);
 
       int center_edges = 0;
       for (ptrdiff_t e = 0; e < fd.count; e++) {
@@ -260,14 +263,53 @@ int main(void) {
       FlowFree(&fd);
     }
 
+    test("Masked targets") {
+      ptrdiff_t dims[2] = {3, 3};
+      float data[9] = {2, 2, 2, 1, 1, 1, 0, 0, 0};
+      uint8_t mask[9] = {1, 1, 1, 1, 0, 1, 1, 1, 1};
+      Grid dem = GridCreate(GridF32, data, 1.0, dims);
+      Flow fd = mfd_flow(dem, mask, 0);
+
+      for (ptrdiff_t e = 0; e < fd.count; e++) {
+        if (fd.target[e] == 4) test_fail;
+      }
+      if (!test_tsort(fd)) test_fail;
+      if (!test_sum_edge_weights(fd)) test_fail;
+
+      FlowFree(&fd);
+    }
+
+    test("Freeman partition") {
+      // Same drop to a cardinal and to a diagonal neighbor. With an
+      // exponent of 1 the cardinal edge gets sqrt(2) times the flow
+      // of the diagonal edge.
+      ptrdiff_t dims[2] = {3, 3};
+      float data[9] = {2, 2, 2, 2, 1, 2, 2, 0, 0};
+      uint8_t direction[9];
+      ptrdiff_t scan[9];
+      float weight[16];
+
+      flow_routing_mfd_directions_f32(direction, data, dims, 0);
+      ptrdiff_t count = edgeset_scan(scan, direction, dims);
+      flow_routing_mfd_freeman_weights_f32(weight, direction, data, 1.0f, 0.0f,
+                                           1.0f, dims, 0);
+
+      if (count - scan[4] < 2) test_fail;
+      float w1 = weight[scan[4]];
+      float w2 = weight[scan[4] + 1];
+      float ratio = w1 > w2 ? w1 / w2 : w2 / w1;
+      if (fabsf(w1 + w2 - 1.0f) > 1e-6) test_fail;
+      if (fabsf(ratio - sqrtf(2.0f)) > 1e-5) test_fail;
+    }
+
     test("Memory order random") {
       ptrdiff_t dims[2] = {19, 17};
 
       Grid fdem = GridRandom(0x746f706f7f6f6f6c, 1.0, dims);
       Grid cdem = GridTranspose(fdem);
 
-      Flow cfd = mfd_flow(cdem, 1);
-      Flow ffd = mfd_flow(fdem, 0);
+      Flow cfd = mfd_flow(cdem, NULL, 1);
+      Flow ffd = mfd_flow(fdem, NULL, 0);
 
       Grid cacc = FlowAccumulation(cfd);
       Grid facc = FlowAccumulation(ffd);

@@ -696,6 +696,67 @@ int32_t test_db_traverse(uint32_t *basins, ptrdiff_t *source, ptrdiff_t *target,
   return 0;
 }
 
+// All the flow leaving a pixel ends at an outlet, so traversing
+// upstream from ones at the outlets should give ones everywhere.
+int32_t test_traverse_up_add_mul(Flow fd) {
+  ptrdiff_t node_count = fd.dims[0] * fd.dims[1];
+  std::vector<uint8_t> indegree(node_count, 0);
+  std::vector<uint8_t> outdegree(node_count, 0);
+  tt::edgelist_degree(indegree.data(), outdegree.data(), fd.source, fd.target,
+                      node_count, fd.count);
+
+  std::vector<float> reached(node_count, 0.0f);
+  std::vector<double> reached64(node_count, 0.0);
+  std::vector<double> fraction64(fd.fraction, fd.fraction + fd.count);
+  for (ptrdiff_t v = 0; v < node_count; v++) {
+    if (outdegree[v] == 0) {
+      reached[v] = 1.0f;
+      reached64[v] = 1.0;
+    }
+  }
+  tt::traverse_up_f32_add_mul(reached.data(), fd.fraction, fd.source, fd.target,
+                              fd.count);
+  tt::traverse_up_f64_add_mul(reached64.data(), fraction64.data(), fd.source,
+                              fd.target, fd.count);
+
+  for (ptrdiff_t v = 0; v < node_count; v++) {
+    assert(fabsf(reached[v] - 1.0f) < 1e-6);
+    assert(fabs(reached64[v] - 1.0) < 1e-12);
+  }
+  return 0;
+}
+
+// The maximum over the outgoing edges of a node should be the value
+// of the edge recorded in idx and no outgoing edge should exceed it.
+int32_t test_edgelist_max(Flow fd, Grid dem) {
+  ptrdiff_t node_count = fd.dims[0] * fd.dims[1];
+  float *z = (float *)dem.data;
+
+  std::vector<float> drop(fd.count);
+  std::vector<double> drop64(fd.count);
+  for (ptrdiff_t e = 0; e < fd.count; e++) {
+    drop[e] = z[fd.source[e]] - z[fd.target[e]];
+    drop64[e] = drop[e];
+  }
+
+  std::vector<float> output(node_count, -INFINITY);
+  std::vector<double> output64(node_count, -INFINITY);
+  std::vector<int64_t> idx(node_count, -1);
+  std::vector<int64_t> idx64(node_count, -1);
+  tt::edgelist_max_f32(output.data(), idx.data(), drop.data(), fd.source,
+                       fd.count);
+  tt::edgelist_max_f64(output64.data(), idx64.data(), drop64.data(), fd.source,
+                       fd.count);
+
+  for (ptrdiff_t e = 0; e < fd.count; e++) {
+    ptrdiff_t u = fd.source[e];
+    assert(drop[e] <= output[u]);
+    assert(fd.source[idx[u]] == u && drop[idx[u]] == output[u]);
+    assert(idx64[u] == idx[u] && output64[u] == output[u]);
+  }
+  return 0;
+}
+
 struct FlowRoutingData {
   std::array<ptrdiff_t, 2> dims;
   float cellsize;
@@ -987,6 +1048,9 @@ struct FlowRoutingData {
                      (ptrdiff_t *)fd.target, fd.count, dims.data());
 
     test_flow_accumulation_max(accum);
+
+    test_traverse_up_add_mul(fd);
+    test_edgelist_max(fd, filled_dem);
 
     // Generate stream network
     streamnetwork(dims[0] * dims[1] / 20.0f);
