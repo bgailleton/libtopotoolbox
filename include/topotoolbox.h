@@ -2503,6 +2503,76 @@ void compute_input_Qw_from_area_threshold(GF_FLOAT *input_Qw, GF_FLOAT *Z,
                                           GF_FLOAT dx, bool D8, GF_FLOAT step);
 
 /**
+   @brief Solve the flow depth that carries the input discharge along a
+   single receiver per pixel, from the outlets upstream.
+
+   Each pixel is solved after its receiver so that the water surface
+   slope uses the depth already solved at the receiver. The depth is
+   the root of Manning's equation
+
+   discharge = width / manning * depth^(5/3) * sqrt(slope)
+
+   with slope = (dem[u] + depth[u] - dem[r] - depth[r]) / distance,
+   found by Newton-Raphson iterations within a bracket that keeps the
+   water surface above the one of the receiver.
+
+   @param[in,out] depth: The flow depth [m]
+   @parblock
+   A pointer to a `double` array representing a node attribute list
+
+   The input depth is the first guess. Pixels without a receiver keep
+   their depth.
+   @endparblock
+
+   @param[in]  node: The order in which the pixels are solved
+   @parblock
+   A pointer to a `ptrdiff_t` array of size `node_count`
+
+   Every receiver must appear before its donors, such as in the stack
+   of priority_flood().
+   @endparblock
+
+   @param[in]  node_count: The number of pixels to solve
+
+   @param[in]  receiver: The receiver of each pixel
+   @parblock
+   A pointer to a `ptrdiff_t` array representing a node attribute list
+
+   -1 for pixels without a receiver.
+   @endparblock
+
+   @param[in]  distance: The distance to the receiver [m]
+   @parblock
+   A pointer to a `double` array representing a node attribute list
+   @endparblock
+
+   @param[in]  width: The flow width [m]
+   @parblock
+   A pointer to a `double` array representing a node attribute list
+   @endparblock
+
+   @param[in]  dem: The surface topography [m]
+   @parblock
+   A pointer to a `double` array representing a node attribute list
+   @endparblock
+
+   @param[in]  discharge: The input discharge [m^3/s]
+   @parblock
+   A pointer to a `double` array representing a node attribute list
+   @endparblock
+
+   @param[in]  manning: Manning's friction coefficient [s/m^(1/3)]
+   @parblock
+   A pointer to a `double` array representing a node attribute list
+   @endparblock
+*/
+TOPOTOOLBOX_API
+void graphflood_bottom_up_depth(double *depth, ptrdiff_t *node,
+                                ptrdiff_t node_count, ptrdiff_t *receiver,
+                                double *distance, double *width, double *dem,
+                                double *discharge, double *manning);
+
+/**
    @brief Label drainage basins based on the flow directions provided
    by a topologically sorted edge list.
 

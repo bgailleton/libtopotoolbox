@@ -757,6 +757,46 @@ int32_t test_edgelist_max(Flow fd, Grid dem) {
   return 0;
 }
 
+// The depth solved from the outlets upstream should carry the input
+// discharge with the water surface slope to the receiver, and the
+// water surface should not be lower than the one of the receiver.
+int32_t test_graphflood_bottom_up_depth(Flow fd, Grid dem) {
+  ptrdiff_t node_count = fd.dims[0] * fd.dims[1];
+  float *z = (float *)dem.data;
+
+  std::vector<double> z64(z, z + node_count);
+  std::vector<ptrdiff_t> node(fd.count);
+  std::vector<ptrdiff_t> receiver(node_count, -1);
+  std::vector<double> distance(node_count, 1.0);
+  std::vector<double> width(node_count, 1.0);
+  std::vector<double> depth(node_count, 0.0);
+  std::vector<double> discharge(node_count, 1.0);
+  std::vector<double> manning(node_count, 0.033);
+  for (ptrdiff_t e = 0; e < fd.count; e++) {
+    ptrdiff_t u = fd.source[e];
+    ptrdiff_t offset = labs(u - fd.target[e]);
+    node[fd.count - 1 - e] = u;
+    receiver[u] = fd.target[e];
+    if (offset != 1 && offset != fd.dims[0]) {
+      distance[u] *= sqrt(2.0);
+    }
+  }
+
+  tt::graphflood_bottom_up_depth(depth.data(), node.data(), fd.count,
+                                 receiver.data(), distance.data(), width.data(),
+                                 z64.data(), discharge.data(), manning.data());
+
+  for (ptrdiff_t e = 0; e < fd.count; e++) {
+    ptrdiff_t u = fd.source[e];
+    ptrdiff_t r = fd.target[e];
+    double slope = (z64[u] + depth[u] - z64[r] - depth[r]) / distance[u];
+    assert(slope >= 0);
+    double q = width[u] / manning[u] * pow(depth[u], 5.0 / 3.0) * sqrt(slope);
+    assert(fabs(q - discharge[u]) < 1e-6);
+  }
+  return 0;
+}
+
 struct FlowRoutingData {
   std::array<ptrdiff_t, 2> dims;
   float cellsize;
@@ -1051,6 +1091,7 @@ struct FlowRoutingData {
 
     test_traverse_up_add_mul(fd);
     test_edgelist_max(fd, filled_dem);
+    test_graphflood_bottom_up_depth(fd, filled_dem);
 
     // Generate stream network
     streamnetwork(dims[0] * dims[1] / 20.0f);

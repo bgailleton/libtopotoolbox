@@ -20,6 +20,7 @@ add_library(topotoolbox
   graphflood/queue_pit.h
   graphflood/gf_flowacc.c
   graphflood/graphflood.c
+  graphflood_newton_raphson_solver.c
   flow_routing.c
   flow_accumulation.c
   streamquad.c
