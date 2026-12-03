@@ -53,6 +53,91 @@ int32_t test_fillsinks_filled(Grid filled) {
 }
 
 /*
+  Every pixel in the DEM filled by priority_flood should have a
+  strictly lower neighbor unless it is a boundary pixel.
+ */
+int32_t test_priority_flood_noflats(Grid filled, Grid bc) {
+  ptrdiff_t i_offset[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+  ptrdiff_t j_offset[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+
+  float *filled_data = (float *)filled.data;
+  uint8_t *bc_data = (uint8_t *)bc.data;
+
+  ptrdiff_t dims[2] = {filled.dims[0], filled.dims[1]};
+
+  for (ptrdiff_t j = 0; j < dims[1]; j++) {
+    for (ptrdiff_t i = 0; i < dims[0]; i++) {
+      if (bc_data[j * dims[0] + i] == 1) {
+        continue;
+      }
+      float z = filled_data[j * dims[0] + i];
+
+      int32_t has_lower_neighbor = 0;
+      for (int32_t neighbor = 0; neighbor < 8; neighbor++) {
+        ptrdiff_t neighbor_i = i + i_offset[neighbor];
+        ptrdiff_t neighbor_j = j + j_offset[neighbor];
+
+        if (neighbor_i < 0 || neighbor_i >= dims[0] || neighbor_j < 0 ||
+            neighbor_j >= dims[1]) {
+          continue;
+        }
+
+        if (filled_data[neighbor_j * dims[0] + neighbor_i] < z) {
+          has_lower_neighbor = 1;
+        }
+      }
+      assert(has_lower_neighbor);
+    }
+  }
+  return 0;
+}
+
+/*
+  Every pixel should be in the stack exactly once, after all of its
+  lower neighbors in the filled DEM.
+ */
+int32_t test_priority_flood_stack(Grid filled, ptrdiff_t *stack,
+                                  ptrdiff_t count) {
+  ptrdiff_t i_offset[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+  ptrdiff_t j_offset[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+
+  float *filled_data = (float *)filled.data;
+
+  ptrdiff_t dims[2] = {filled.dims[0], filled.dims[1]};
+
+  assert(count == dims[0] * dims[1]);
+
+  // Position of each pixel in the stack
+  std::vector<ptrdiff_t> position(dims[0] * dims[1], -1);
+  for (ptrdiff_t k = 0; k < count; k++) {
+    assert(position[stack[k]] == -1);
+    position[stack[k]] = k;
+  }
+
+  for (ptrdiff_t j = 0; j < dims[1]; j++) {
+    for (ptrdiff_t i = 0; i < dims[0]; i++) {
+      float z = filled_data[j * dims[0] + i];
+
+      for (int32_t neighbor = 0; neighbor < 8; neighbor++) {
+        ptrdiff_t neighbor_i = i + i_offset[neighbor];
+        ptrdiff_t neighbor_j = j + j_offset[neighbor];
+
+        if (neighbor_i < 0 || neighbor_i >= dims[0] || neighbor_j < 0 ||
+            neighbor_j >= dims[1]) {
+          continue;
+        }
+
+        if (filled_data[neighbor_j * dims[0] + neighbor_i] < z) {
+          assert(position[neighbor_j * dims[0] + neighbor_i] <
+                 position[j * dims[0] + i]);
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+/*
   Every pixel not on the boundary with no lower neighbors and fewer than
   8 higher neighbors should be labeled a flat. Likewise, every flat
   should have no lower neighbors and fewer than 8 higher neighbors.
@@ -591,6 +676,11 @@ struct FlowRoutingData {
   // fillsinks
   Grid filled_dem;
 
+  // priority_flood
+  Grid pf_filled_dem;
+  std::vector<ptrdiff_t> pf_stack;
+  ptrdiff_t pf_count;
+
   // identifyflats
   Grid flats;
 
@@ -651,6 +741,7 @@ struct FlowRoutingData {
     GridFree(&bc);
     GridFree(&fraction);
     GridFree(&filled_dem);
+    GridFree(&pf_filled_dem);
     GridFree(&flats);
     GridFree(&costs);
     GridFree(&conncomps);
@@ -677,6 +768,18 @@ struct FlowRoutingData {
 
     tt::fillsinks((float *)filled_dem.data, (float *)dem.data,
                   (uint8_t *)bc.data, dims.data());
+  }
+
+  void priority_flood() {
+    ProfileFunction(prof);
+    pf_filled_dem = GridCreate(GridF32, NULL, dem.cellsize, dem.dims);
+    pf_stack.resize(dims[0] * dims[1]);
+
+    std::vector<ptrdiff_t> heap(dims[0] * dims[1]);
+    std::vector<ptrdiff_t> back(dims[0] * dims[1]);
+    pf_count = tt::priority_flood_f32(
+        (float *)pf_filled_dem.data, pf_stack.data(), heap.data(), back.data(),
+        (float *)dem.data, (uint8_t *)bc.data, 0.0f, dims.data());
   }
 
   void route_flow(bool hybrid) {
@@ -788,6 +891,11 @@ struct FlowRoutingData {
 
     test_fillsinks_ge(dem, filled_dem);
     test_fillsinks_filled(filled_dem);
+
+    priority_flood();
+    test_fillsinks_ge(dem, pf_filled_dem);
+    test_priority_flood_noflats(pf_filled_dem, bc);
+    test_priority_flood_stack(pf_filled_dem, pf_stack.data(), pf_count);
 
     test_identifyflats_flats(flats, filled_dem);
     test_identifyflats_sills(flats, filled_dem);
